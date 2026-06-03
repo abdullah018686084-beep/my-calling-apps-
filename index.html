@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ভিডিও ও অডিও কলিং অ্যাপ</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f2f5;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h2 { color: #075e54; }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            max-width: 500px;
+            width: 100%;
+            text-align: center;
+        }
+        .video-container {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 20px;
+            background: #000;
+            border-radius: 8px;
+            padding: 10px;
+        }
+        video {
+            width: 45%;
+            height: auto;
+            border-radius: 6px;
+            background: #333;
+        }
+        input, button {
+            width: 100%;
+            padding: 10px;
+            margin: 8px 0;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #128c7e;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        button:hover { background-color: #075e54; }
+        .file-share {
+            margin-top: 20px;
+            border-top: 1px solid #eee;
+            padding-top: 15px;
+        }
+        #peer-id-display {
+            font-weight: bold;
+            color: #25d366;
+            font-size: 1.1em;
+        }
+    </style>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+<div class="container">
+    <h2>যোগাযোগ অ্যাপ (কল ও ছবি শেয়ার)</h2>
+    <p>আপনার আইডি: <span id="peer-id-display">লোডিং...</span></p>
+    
+    <input type="text" id="remote-id" placeholder="বন্ধুর আইডি এখানে দিন">
+    <button onclick="startCall(true)">📹 ভিডিও কল করুন</button>
+    <button onclick="startCall(false)" style="background-color: #34b7f1;">📞 শুধু অডিও কল</button>
+
+    <div class="video-container">
+        <video id="local-video" autoplay muted playsinline></video>
+        <video id="remote-video" autoplay playsinline></video>
+    </div>
+
+    <div class="file-share">
+        <h3>ছবি বা ফাইল পাঠান</h3>
+        <input type="file" id="file-input" accept="image/*">
+        <button onclick="sendFile()" style="background-color: #ff9800;">📤 ছবি পাঠান</button>
+        <div id="status"></div>
+    </div>
+</div>
+
+<script>
+    let peer;
+    let localStream;
+    let currentCall;
+
+    // PeerJS সার্ভারের সাথে কানেক্ট করা (এটি সম্পূর্ণ ফ্রি আইডি তৈরি করে দেবে)
+    peer = new Peer();
+
+    peer.on('open', (id) => {
+        document.getElementById('peer-id-display').innerText = id;
+    });
+
+    // ইনকামিং কল বা কল আসলে যা হবে
+    peer.on('call', (call) => {
+        navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((stream) => {
+            localStream = stream;
+            document.getElementById('local-video').srcObject = stream;
+            
+            call.answer(stream); // কলের উত্তর দেওয়া
+            call.on('stream', (remoteStream) => {
+                document.getElementById('remote-video').srcObject = remoteStream;
+            });
+            currentCall = call;
+        }).catch(err => alert("ক্যামেরা/মাইক্রোফোন পারমিশন পাওয়া যায়নি: " + err));
+    });
+
+    // ডাটা বা ফাইল আদান-প্রদানের জন্য লিসেনার
+    peer.on('connection', (conn) => {
+        conn.on('data', (data) => {
+            if (data.type === 'image') {
+                let img = document.createElement('img');
+                img.src = data.file;
+                img.style.width = '100%';
+                img.style.marginTop = '10px';
+                document.getElementById('status').appendChild(img);
+            }
+        });
+    });
+
+    // আউটগোয়িং কল বা কল করার ফাংশন
+    function startCall(isVideo) {
+        const remoteId = document.getElementById('remote-id').value;
+        if (!remoteId) return alert("দয়া করে আপনার বন্ধুর আইডি দিন!");
+
+        navigator.mediaDevices.getUserMedia({ video: isVideo, audio: true }).then((stream) => {
+            localStream = stream;
+            document.getElementById('local-video').srcObject = stream;
+
+            const call = peer.call(remoteId, stream);
+            call.on('stream', (remoteStream) => {
+                document.getElementById('remote-video').srcObject = remoteStream;
+            });
+            currentCall = call;
+        }).catch(err => alert("মিডিয়া ডিভাইস অ্যাক্সেস করা যায়নি: " + err));
+    }
+
+    // ছবি/ফাইল পাঠানোর ফাংশn
+    function sendFile() {
+        const remoteId = document.getElementById('remote-id').value;
+        const fileInput = document.getElementById('file-input');
+        if (!remoteId) return alert("প্রথমে বন্ধুর আইডি দিন!");
+        if (fileInput.files.length === 0) return alert("দয়া করে একটি ছবি সিলেক্ট করুন!");
+
+        const file = fileInput.files[0];
+        const reader = new FileReader();
+        
+        reader.onload = function(event) {
+            const conn = peer.connect(remoteId);
+            conn.on('open', () => {
+                conn.send({
+                    type: 'image',
+                    file: event.target.result
+                });
+                document.getElementById('status').innerText = "ছবি সফলভাবে পাঠানো হয়েছে!";
+            });
+        };
+        reader.readAsDataURL(file);
+    }
+</script>
+
+</body>
+  </html>
